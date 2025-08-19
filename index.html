@@ -5,7 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Fuel & EV Helper</title>
   <script src="https://cdn.tailwindcss.com"></script>
-  <link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css" />
+  <style>
+    #map {
+      height: 60vh;
+      width: 100%;
+      border-radius: 1rem;
+      box-shadow: 0 4px 10px rgba(0,0,0,0.2);
+    }
+  </style>
 </head>
 <body class="bg-gray-100 text-gray-800">
 
@@ -17,13 +24,10 @@
 
   <!-- Map Section -->
   <section class="p-4">
-    <div id="map" class="h-[60vh] rounded-2xl shadow-lg"></div>
+    <div id="map"></div>
     <div class="flex justify-center mt-4 gap-4">
-      <button onclick="loadPetrolPumps()" class="bg-green-600 hover:bg-green-700 text-white px-5 py-2 rounded-xl shadow">
-        🚗 Show Nearest Petrol Pump
-      </button>
-      <button onclick="loadEVStations()" class="bg-yellow-500 hover:bg-yellow-600 text-white px-5 py-2 rounded-xl shadow">
-        🔋 Show Nearest EV Station
+      <button onclick="trackLocation()" class="bg-green-600 hover:bg-green-700 text-white px-5 py-2 rounded-xl shadow">
+        🚗 Show My Location + Nearest Petrol Pump
       </button>
     </div>
   </section>
@@ -69,12 +73,107 @@
 
   <!-- Footer -->
   <footer class="bg-gray-800 text-white text-center py-4 mt-6">
-    <p>© 2025 Fuel & EV Helper | Powered by OpenStreetMap + Node.js</p>
+    <p>© 2025 Fuel & EV Helper | Powered by Google Maps + Node.js</p>
   </footer>
 
-  <!-- Leaflet JS -->
-  <script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
-  <script src="index.js"></script>
+  <script>
+    let map, userMarker, pathPolyline, markers = [], userPath = [];
+
+    function getDistance(lat1, lon1, lat2, lon2) {
+      const R = 6371;
+      const dLat = (lat2 - lat1) * Math.PI / 180;
+      const dLon = (lon2 - lon1) * Math.PI / 180;
+      const a = Math.sin(dLat/2) * Math.sin(dLat/2) +
+        Math.cos(lat1 * Math.PI/180) * Math.cos(lat2 * Math.PI/180) *
+        Math.sin(dLon/2) * Math.sin(dLon/2);
+      return R * (2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a)));
+    }
+
+    function clearMarkers() {
+      markers.forEach(m => m.setMap(null));
+      markers = [];
+    }
+
+    function loadPetrolPumps(lat, lon) {
+      clearMarkers();
+      let url = `https://overpass-api.de/api/interpreter?data=[out:json];node[amenity=fuel](around:5000,${lat},${lon});out;`;
+
+      fetch(url).then(res => res.json()).then(data => {
+        if (data.elements.length === 0) {
+          console.log("❌ No petrol pumps found nearby!");
+          return;
+        }
+
+        let pumps = data.elements.map(p => ({
+          ...p, dist: getDistance(lat, lon, p.lat, p.lon)
+        }));
+        pumps.sort((a, b) => a.dist - b.dist);
+        let nearest = pumps[0];
+
+        let marker = new google.maps.Marker({
+          position: {lat: nearest.lat, lng: nearest.lon},
+          map: map,
+          icon: "https://maps.google.com/mapfiles/ms/icons/gas.png",
+          title: `Nearest Petrol Pump`
+        });
+
+        let infowindow = new google.maps.InfoWindow({
+          content: `⛽ Nearest Petrol Pump<br>Distance: ${nearest.dist.toFixed(2)} km`
+        });
+        infowindow.open(map, marker);
+
+        markers.push(marker);
+      });
+    }
+
+    function updatePath(lat, lon) {
+      userPath.push({lat, lng: lon});
+      if (pathPolyline) pathPolyline.setMap(null);
+      pathPolyline = new google.maps.Polyline({
+        path: userPath,
+        geodesic: true,
+        strokeColor: "#0000FF",
+        strokeOpacity: 1.0,
+        strokeWeight: 3
+      });
+      pathPolyline.setMap(map);
+    }
+
+    function trackLocation() {
+      if (navigator.geolocation) {
+        navigator.geolocation.watchPosition(pos => {
+          let lat = pos.coords.latitude;
+          let lon = pos.coords.longitude;
+
+          if (!map) {
+            map = new google.maps.Map(document.getElementById("map"), {
+              center: { lat, lng: lon },
+              zoom: 15
+            });
+
+            userMarker = new google.maps.Marker({
+              position: { lat, lng: lon },
+              map: map,
+              icon: "https://maps.google.com/mapfiles/ms/icons/blue-dot.png",
+              title: "📍 You are here"
+            });
+          } else {
+            userMarker.setPosition({ lat, lng: lon });
+            map.setCenter({ lat, lng: lon });
+          }
+
+          updatePath(lat, lon);
+          loadPetrolPumps(lat, lon);
+
+        }, err => {
+          alert("⚠️ Location access denied.");
+        }, { enableHighAccuracy: true });
+      } else {
+        alert("❌ Geolocation not supported.");
+      }
+    }
   </script>
+
+  <script src="https://maps.googleapis.com/maps/api/js?key=AIzaSyBVzZRk9tIV_SirLp1FG9AwdAMa65zXLJ8"></script>
 </body>
 </html>
